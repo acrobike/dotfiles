@@ -5,3 +5,5 @@
 - 2026-12-24, M1. Kept the proposed software, raw inventory, and model dispositions in a private review folder outside the checkout. The local evidence did not establish repository identity and revision for the model payloads, so the proposal uses copy rows. The tracked manifests are empty pending approval of shareable entries.
 
 - 2026-12-24, M2. Model restore locks the model root, stages transfers on the same filesystem and publishes by creating a hard link that fails if the destination exists. A receipt records the manifest entry and staged file digest so retries can distinguish completed files from conflicts. The fresh-Mac check remains pending.
+
+- 2026-12-24, after M2. Committed the separate Git fetch-pruning and local tool ignore settings. Kept the shell changes local because the edited shell configuration contains machine-specific paths and sources a file that may be absent on a fresh Mac.
