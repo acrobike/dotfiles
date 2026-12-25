@@ -1,0 +1,3 @@
+#!/bin/bash
+set -e
+exec /usr/bin/ruby "$(dirname "$0")/mac-setup.rb" "$@"
