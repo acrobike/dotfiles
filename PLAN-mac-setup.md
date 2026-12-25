@@ -38,6 +38,8 @@ Acceptance: `bash tests/mac-setup.sh inventory` exits 0 and confirms path report
 
 ### [ ] M1: Reviewed software and model manifests [agent prepares; user reviews]
 
+Implementation and synthetic checks passed. Owner review of the software, model entries and proposed exclusions is pending.
+
 Implement `./mac-setup preview` for the approved software and core model group, with a group selector for `all`. Report absent items, planned operations and unresolved copy or manual entries. Draft software candidates from Homebrew and optionally the private config. Use individually reviewed manual instructions for software with no supported install source. Present the proposed restore list for owner review before declaring it approved. Development can continue on synthetic manifests during review.
 
 Build core from the model references in the current aliases. Include optional projector files in the full list where identified and include companions in core when a core command requires them. Classify every observed model file as a verified HF entry, a copy entry, or excluded with an owner-reviewed reason. Verify source and exact revision using repository metadata and local receipts when available. A matching filename alone is insufficient provenance. Use copy entries where source verification fails.

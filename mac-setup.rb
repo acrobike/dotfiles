@@ -163,10 +163,126 @@ def read_models(optional: false)
   end
 end
 
+def selected_models(group)
+  raise SetupError, 'model group must be core or all' unless %w[core all].include?(group)
+  read_models.select { |entry| group == 'all' || entry[:group] == 'core' }
+end
+
+def package_snapshot
+  content = File.read(File.join(SETUP_DIR, 'Brewfile'))
+  entries = content.lines.each_with_index.map { |line, index| parse_package(line, index + 1) }.compact
+  manual = content.lines.map { |line| line.strip.delete_prefix('# manual: ') if line.strip.start_with?('# manual: ') }.compact
+  [entries, manual, content]
+end
+
+def installed_packages(kind)
+  case kind
+  when 'tap' then capture('brew', 'tap').lines.map(&:strip)
+  when 'mas' then capture('mas', 'list').lines.map { |line| line.split.first }.compact
+  else brew_inventory(kind)
+  end
+end
+
+def copy_candidate(root, entry)
+  return unless root
+  path = File.realpath(File.join(root, entry[:file]))
+  prefix = root.end_with?('/') ? root : "#{root}/"
+  path if path.start_with?(prefix) && File.file?(path)
+rescue SystemCallError
+  nil
+end
+
+def copy_root(path)
+  return unless path
+  raise SetupError, 'copy source directory is unavailable' unless File.directory?(path)
+  File.realpath(path)
+end
+
+def model_arguments(args)
+  group = args.shift || 'core'
+  root = nil
+  unless args.empty?
+    raise SetupError, 'expected --copy-from DIRECTORY' unless args.length == 2 && args.first == '--copy-from'
+    root = copy_root(args.last)
+  end
+  [group, root]
+end
+
+def preview(args)
+  group, root = model_arguments(args)
+  models = selected_models(group)
+  packages, manual, = package_snapshot
+  puts 'Packages'
+  puts 'No package entries selected.' if packages.empty? && manual.empty?
+  packages.group_by(&:first).each do |kind, entries|
+    installed = begin
+      installed_packages(kind)
+    rescue SetupError
+      nil
+    end
+    entries.each do |_, name|
+      status = if !installed
+                 'status unavailable; check prerequisite'
+               elsif installed.include?(name)
+                 'installed'
+               else
+                 'absent; install with Homebrew Bundle'
+               end
+      row(kind, name, status)
+    end
+  end
+  manual.each { |note| row('manual', note) }
+  puts "Models (#{group})"
+  puts 'No model entries selected.' if models.empty?
+  models.each do |entry|
+    target = File.join(MODEL_ROOT, entry[:destination])
+    source = copy_candidate(root, entry) if entry[:source] == 'copy'
+    status = if File.exist?(target) || File.symlink?(target)
+               'present; restore checks provenance'
+             elsif entry[:source] == 'hf'
+               "absent; download #{entry[:repo]}/#{entry[:file]} at #{entry[:revision]}"
+             elsif source
+               "absent; copy #{entry[:file]}"
+             else
+               "absent; supply copy source for #{entry[:file]}"
+             end
+    size_path = File.file?(target) ? target : source
+    row(entry[:destination], status, size_path ? "#{File.size(size_path)} bytes" : 'size unknown')
+  end
+end
+
+def check_shareable(approved = nil)
+  %w[Brewfile models.tsv].each do |name|
+    begin
+      staged = capture('git', '-C', ROOT, 'show', ":#{name}")
+      matches = if approved
+                  expected = File.join(approved, name)
+                  File.file?(expected) && File.binread(expected) == staged.b
+                elsif name == "Brewfile"
+                  staged == "# Reviewed shareable software entries go here.\n# This checkout has no approved software entries yet.\n"
+                else
+                  staged == "#{HEADER}\n"
+                end
+    rescue SetupError
+      matches = false
+    end
+    raise SetupError, "#{name} differs from the owner-approved shareable file or is unavailable" unless matches
+  end
+  puts 'Staged manifests match the owner-approved shareable files.'
+end
+
 begin
-  case ARGV
-  when ['inventory'] then inventory
-  else raise SetupError, 'Usage: mac-setup inventory'
+  case ARGV.first
+  when "inventory"
+    raise SetupError, "inventory takes no arguments" unless ARGV.length == 1
+    inventory
+  when "preview"
+    preview(ARGV.drop(1))
+  when "check-shareable"
+    raise SetupError, "expected an owner-approved directory" unless ARGV.length <= 2
+    check_shareable(ARGV[1])
+  else
+    raise SetupError, "Usage: mac-setup inventory | preview [core|all] [--copy-from DIRECTORY] | check-shareable [APPROVED_DIR]"
   end
 rescue SetupError, SystemCallError => e
   warn e.message
