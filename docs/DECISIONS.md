@@ -7,3 +7,5 @@
 - 2026-12-24, M2. Model restore locks the model root, stages transfers on the same filesystem and publishes by creating a hard link that fails if the destination exists. A receipt records the manifest entry and staged file digest so retries can distinguish completed files from conflicts. The fresh-Mac check remains pending.
 
 - 2026-12-24, after M2. Committed the separate Git fetch-pruning and local tool ignore settings. Kept the shell changes local because the edited shell configuration contains machine-specific paths and sources a file that may be absent on a fresh Mac.
+
+- 2026-12-24, after M2. Moved machine-specific aliases to the owner's home-only shell file and kept the shared prompt in the checkout. The shared shell configuration loads both local files only when readable so it works on a fresh Mac.
