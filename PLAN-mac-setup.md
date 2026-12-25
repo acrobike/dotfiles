@@ -48,7 +48,9 @@ Files: `mac-setup`, `Brewfile`, `models.tsv`, `tests/mac-setup.sh`.
 
 Acceptance: `bash tests/mac-setup.sh manifests` exits 0 and verifies selection for core and all, duplicate destination and traversal rejection, unknown group handling, copy reporting, and zero install calls during preview.
 
-### [ ] M2: Restore commands and setup guide [agent prepares; user runs new-Mac check]
+### [x] M2: Restore commands and setup guide [agent prepares; user runs new-Mac check]
+
+Implementation and synthetic checks passed. Fresh-Mac verification remains pending.
 
 Implement `./mac-setup restore packages` and `./mac-setup restore models core` (also accepts `all`). Homebrew and the private repo are first-time prerequisites. Use approved sources only and avoid automatic upgrades, cleanup and uninstalls. Missing Homebrew or HF must produce a usable next step. Document manual or sign-in steps for approved software when applicable.
 

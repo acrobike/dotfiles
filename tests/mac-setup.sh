@@ -12,20 +12,35 @@ printf 'companion' > "$HOME/models/subdir/config.json"
 cat > "$fixture/bin/brew" <<'FAKE'
 #!/bin/bash
 case "$*" in
-  'list --formula') echo demo ;;
-  'list --cask') echo demo-app ;;
+  'list --formula --full-name') printf 'demo\ndemo-dependency\n' ;;
+  'list --formula --full-name --no-installed-on-request') echo demo-dependency ;;
+  'list --cask --full-name') echo demo-app ;;
   --cellar) echo /test/Cellar ;;
   --caskroom) echo /test/Caskroom ;;
-  bundle*) touch "$HOME/../installs"; exit 2 ;;
+  bundle\ check\ --no-upgrade\ --file=*)
+    test -f "$HOME/../packages-installed" ;;
+  bundle\ install\ --no-upgrade\ --file=*)
+    test "$HOMEBREW_NO_AUTO_UPDATE" = 1 && test "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 || exit 3
+    echo install >> "$HOME/../installs"
+    touch "$HOME/../packages-installed" ;;
   *) exit 2 ;;
 esac
 FAKE
 chmod +x "$fixture/bin/brew"
 
 inventory() {
+  cat > "$fixture/bin/hf" <<'FAKE'
+#!/bin/bash
+test "$*" = 'cache ls --format json' || exit 1
+echo '[{"id":"model/demo/cache","repo_id":"demo/cache","repo_type":"model"}]'
+FAKE
+  chmod +x "$fixture/bin/hf"
+  export HF_HUB_CACHE="$HOME/fixture-hf-cache"
   before=$(find "$HOME" "$MAC_SETUP_MANIFEST_DIR" -type f -exec cksum {} + | sort)
   ./mac-setup inventory > "$fixture/inventory"
   grep -Fq '/test/Cellar/demo' "$fixture/inventory"
+  grep -Fq "/test/Cellar/demo-dependency"$'\tunlisted (installed as a dependency)' "$fixture/inventory"
+  grep -Fq "$HF_HUB_CACHE/models--demo--cache" "$fixture/inventory"
   grep -Fq '/test/Caskroom/demo-app' "$fixture/inventory"
   grep -Fq "$HOME/models/subdir/example.gguf"$'\tunlisted (source unknown)' "$fixture/inventory"
   grep -Fq "$HOME/models/subdir/config.json" "$fixture/inventory"
@@ -96,9 +111,86 @@ manifests() {
   echo 'manifests passed'
 }
 
+restore() {
+  make_manifests
+  ./mac-setup restore packages > "$fixture/package-restore"
+  ./mac-setup restore packages > "$fixture/package-repeat"
+  test "$(cat "$fixture/installs")" = install
+  grep -Fq 'Selected packages already installed.' "$fixture/package-repeat"
+  cat > "$fixture/bin/hf" <<'FAKE'
+#!/bin/bash
+set -eu
+test "$#" -eq 8 && test "$1" = download && test "$2" = --revision &&
+  test "$3" = 0123456789012345678901234567890123456789 &&
+  test "$4" = --local-dir && test "$6" = -- && test "$7" = demo/weights || exit 3
+echo download >> "$HOME/../downloads"
+if test -f "$HOME/../interrupt"; then
+  printf partial > "$5/$8"
+  exit 1
+fi
+if test -f "$HOME/../hold"; then
+  touch "$HOME/../transfer-started"
+  retries=0
+  while test ! -f "$HOME/../release"; do
+    sleep 0.05
+    retries=$((retries + 1))
+    test "$retries" -lt 200 || exit 2
+  done
+fi
+printf complete > "$5/$8"
+FAKE
+  chmod +x "$fixture/bin/hf"
+  mkdir -p "$fixture/copies/weights"
+  printf copied > "$fixture/copies/weights/example.gguf"
+  ./mac-setup preview core --copy-from "$fixture/copies" > "$fixture/copy-preview"
+  grep -Fq '6 bytes' "$fixture/copy-preview"
+  reject 'supply --copy-from DIRECTORY' ./mac-setup restore models core
+  ./mac-setup restore models core --copy-from "$fixture/copies" > "$fixture/copied"
+  test "$(cat "$HOME/models/weights/example.gguf")" = copied
+  rm "$fixture/copies/weights/example.gguf"
+  ./mac-setup restore models core > "$fixture/copy-repeat"
+  grep -Fq 'already restored' "$fixture/copy-repeat"
+
+  printf unknown > "$HOME/models/weights/extra.gguf"
+  reject 'existing file conflicts' ./mac-setup restore models all
+  test "$(cat "$HOME/models/weights/extra.gguf")" = unknown
+  test ! -e "$fixture/downloads"
+  rm "$HOME/models/weights/extra.gguf"
+  touch "$fixture/interrupt"
+  reject 'download failed' ./mac-setup restore models all
+  test ! -e "$HOME/models/weights/extra.gguf"
+  test "$(cat "$fixture/downloads")" = download
+  rm "$fixture/interrupt"
+
+  touch "$fixture/hold"
+  ./mac-setup restore models all > "$fixture/retry" 2>&1 &
+  local pid=$! retries=0
+  while test ! -f "$fixture/transfer-started"; do
+    sleep 0.05
+    retries=$((retries + 1))
+    if test "$retries" -ge 100; then
+      cat "$fixture/retry" >&2
+      exit 1
+    fi
+  done
+  reject 'another model restore is active' ./mac-setup restore models all
+  test ! -e "$HOME/models/weights/extra.gguf"
+  touch "$fixture/release"
+  wait "$pid"
+  test "$(cat "$HOME/models/weights/extra.gguf")" = complete
+  ./mac-setup restore models all > "$fixture/download-repeat"
+  grep -Fq $'weights/extra.gguf\talready restored' "$fixture/download-repeat"
+  test "$(cat "$fixture/downloads")" = $'download\ndownload'
+  printf modified > "$HOME/models/weights/extra.gguf"
+  reject 'existing file conflicts' ./mac-setup restore models all
+  test "$(cat "$HOME/models/weights/extra.gguf")" = modified
+  echo 'restore passed'
+}
+
 case "${1:-all}" in
   inventory) inventory ;;
   manifests) manifests ;;
-  all) inventory; manifests ;;
+  restore) restore ;;
+  all) inventory; manifests; restore ;;
   *) exit 2 ;;
 esac

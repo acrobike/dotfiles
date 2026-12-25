@@ -3,86 +3,49 @@
 
 ![Screenshot of my shell prompt](https://i.imgur.com/EkEtphC.png)
 
-## Installation
+## Set up software and local models on a Mac
 
-**Warning:** If you want to give these dotfiles a try, you should first fork this repository, review the code, and remove things you don’t want or need. Don’t blindly use my settings unless you know what that entails. Use at your own risk!
+Run these commands from the root of this repository. `mac-setup` uses the system Bash and Ruby that ship with macOS.
 
-### Using Git and the bootstrap script
+1. Clone your dotfiles repository using its Git URL, or copy the entire checkout to the new Mac and open a terminal in that folder. Keep `mac-setup`, `mac-setup.rb`, `Brewfile`, and `models.tsv` together.
+2. Install Homebrew using the instructions on [brew.sh](https://brew.sh/) and follow its shell setup steps so `brew --version` works. If your reviewed models include Hugging Face entries, install `hf` with `brew install hf` or include it in your reviewed Brewfile. For gated repositories, sign in with `hf auth login` after obtaining access.
+3. Review the manifests before restore. The checked-in templates are empty pending approval. To use privately approved copies, put both files in a separate directory and set `MAC_SETUP_MANIFEST_DIR` for the terminal session.
 
-You can clone the repository wherever you want. (I like to keep it in `~/Projects/dotfiles`, with `~/dotfiles` as a symlink.) The bootstrapper script will pull in the latest version and copy the files to your home folder.
+   ```bash
+   export MAC_SETUP_MANIFEST_DIR="$HOME/path-to-reviewed-manifests"
+   ```
 
-```bash
-git clone https://github.com/mathiasbynens/dotfiles.git && cd dotfiles && source bootstrap.sh
-```
+4. Preview, restore, and verify.
 
-To update, `cd` into your local `dotfiles` repository and then:
+   ```bash
+   ./mac-setup preview
+   ./mac-setup restore packages
+   ./mac-setup restore models core
+   ./mac-setup inventory
+   ```
 
-```bash
-source bootstrap.sh
-```
+   Preview shows installed or absent packages and planned model operations. Inventory reports what is actually present, including unlisted dependencies, global tools, cache entries, and files under `~/models`. An unavailable adapter means the command was missing, failed, or timed out. A direct installation without a package receipt may need a reviewed manual entry.
 
-Alternatively, to update while avoiding the confirmation prompt:
+### Copy model files from the old Mac
 
-```bash
-set -- -f; source bootstrap.sh
-```
-
-### Git-free install
-
-To install these dotfiles without Git:
-
-```bash
-cd; curl -#L https://github.com/mathiasbynens/dotfiles/tarball/main | tar -xzv --strip-components 1 --exclude={README.md,bootstrap.sh,.osx,LICENSE-MIT.txt}
-```
-
-To update later on, just run that command again.
-
-### Specify the `$PATH`
-
-If `~/.path` exists, it will be sourced along with the other files, before any feature testing (such as [detecting which version of `ls` is being used](https://github.com/mathiasbynens/dotfiles/blob/aff769fd75225d8f2e481185a71d5e05b76002dc/.aliases#L21-L26)) takes place.
-
-Here’s an example `~/.path` file that adds `/usr/local/bin` to the `$PATH`:
+Keep the old machine's `models` directory layout on the drive or in the folder you supply. For each copy row, the `file` column is relative to that source folder and the `destination` column is relative to `~/models` on the new Mac.
 
 ```bash
-export PATH="/usr/local/bin:$PATH"
+./mac-setup preview core --copy-from "/Volumes/Transfer/models"
+./mac-setup restore models core --copy-from "/Volumes/Transfer/models"
 ```
 
-### Add custom commands without creating a new fork
+Use `all` in place of `core` for the full selection, including optional split weights and projector files listed in your manifest. Preview reports byte counts for files it can size locally. Explicit model restore is the opt-in to download. It can consume network bandwidth and disk space. A failed transfer can be retried with the same command. Model restore serializes runs and records provenance under `~/models/.mac-setup`. It skips files that still match their receipts. If an existing file conflicts, move it aside yourself before retrying. Keep the state directory with the restored files if you migrate them together.
 
-If `~/.extra` exists, it will be sourced along with the other files. You can use this to add a few custom commands without the need to fork this entire repository, or to add commands you don’t want to commit to a public repository.
+Check your shell aliases and any sibling local-llm launcher on the destination. Model paths under `~/models` retain their layout. Update any launcher path hard-coded to the old username or Homebrew prefix. The sibling repository is optional.
 
-My `~/.extra` looks something like this:
+### Maintain the reviewed lists
 
-```bash
-# Git credentials
-# Not in the repository, to prevent people from accidentally committing under my name
-GIT_AUTHOR_NAME="Mathias Bynens"
-GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
-git config --global user.name "$GIT_AUTHOR_NAME"
-GIT_AUTHOR_EMAIL="mathias@mailinator.com"
-GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-git config --global user.email "$GIT_AUTHOR_EMAIL"
-```
+- Add or remove individual `brew "formula"`, `cask "name"`, `tap "owner/repo"`, or `mas "App Name", id: 123` declarations in `Brewfile`. For unsupported software, use a `# manual: ...` line with reviewed instructions. Bundle installs missing dependencies with upgrades and cleanup disabled. For App Store entries, install `mas` and sign in to the App Store with an account that can acquire the selected app. If Bundle cannot install the app, install it manually and rerun inventory.
+- Keep the header in `models.tsv`. Separate columns with tabs. Rows are `core` or `optional`. Use `hf` with a verified repository ID, full immutable commit SHA, and exact repository-relative filename. Use `copy` with `-` for the repo and revision when you have a local file and its upstream provenance is uncertain. Add every required companion file as its own row.
+- Rerun `./mac-setup preview all` after changing a list and `./mac-setup inventory` after installing. Keep private manifests and raw inventory outside the checkout. Before committing manifest changes, stage only the reviewed shareable files and run `./mac-setup check-shareable /path/to/owner-approved-shareable-files`.
 
-You could also use `~/.extra` to override settings, functions and aliases from my dotfiles repository. It’s probably better to [fork this repository](https://github.com/mathiasbynens/dotfiles/fork) instead, though.
-
-### Sensible macOS defaults
-
-When setting up a new Mac, you may want to set some sensible macOS defaults:
-
-```bash
-./.macos
-```
-
-### Install Homebrew formulae
-
-When setting up a new Mac, you may want to install some common [Homebrew](https://brew.sh/) formulae (after installing Homebrew, of course):
-
-```bash
-./brew.sh
-```
-
-Some of the functionality of these dotfiles depends on formulae installed by `brew.sh`. If you don’t plan to run `brew.sh`, you should look carefully through the script and manually install any particularly important ones. A good example is Bash/Git completion: the dotfiles use a special version from Homebrew.
+A fresh-Mac check passes when selected items appear in inventory or each unresolved item has a manual action. Fresh-Mac verification is pending. These commands cover software and local models. Dotfile installation and macOS preferences are outside this workflow.
 
 ## Feedback
 
